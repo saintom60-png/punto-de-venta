@@ -1,0 +1,249 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Punto de Venta</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f1f5f9;
+      margin: 0;
+      padding: 20px;
+      color: #1e293b;
+    }
+    .contenedor {
+      max-width: 650px;
+      margin: auto;
+      background: white;
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 3px 15px #0002;
+    }
+    h1 { text-align: center; }
+    input, button {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 13px;
+      margin: 6px 0;
+      font-size: 16px;
+      border-radius: 8px;
+    }
+    input { border: 1px solid #cbd5e1; }
+    button {
+      border: 0;
+      background: #2563eb;
+      color: white;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    button:disabled { opacity: .5; }
+    .verde { background: #16a34a; }
+    .rojo { background: #dc2626; }
+    #reader {
+      width: 100%;
+      margin-top: 15px;
+    }
+    #mensaje { margin: 12px 0; min-height: 24px; }
+    .producto {
+      border-bottom: 1px solid #e2e8f0;
+      padding: 12px 0;
+    }
+    .fila {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+<div class="contenedor">
+  <h1>🛒 Punto de Venta</h1>
+
+  <input id="codigo" placeholder="Escribe o escanea el código">
+
+  <button onclick="buscar()">Agregar producto</button>
+  <button class="verde" onclick="iniciarCamara()">📷 Abrir cámara</button>
+  <button class="rojo" onclick="detenerCamara()">Detener cámara</button>
+
+  <div id="reader"></div>
+  <div id="mensaje">Listo para vender.</div>
+
+  <h2>Carrito</h2>
+  <div id="carrito"></div>
+
+  <h2>Total: $<span id="total">0.00</span></h2>
+  <button class="verde" onclick="cobrar()">COBRAR</button>
+</div>
+
+<script>
+const API_URL = "https://script.google.com/macros/s/AKfycbwUgXKXShPtRhvNVHbu6jUWwWoFH2Uv8-47m_0UfTuE7s4-5owPekDasH-k9InnkdNuSQ/exec";
+let productos = [];
+let escaner = null;
+let procesando = false;
+
+function mostrar(texto) {
+  document.getElementById("mensaje").textContent = texto;
+}
+
+function buscar(codigoEscaneado) {
+  const codigo = String(
+    codigoEscaneado || document.getElementById("codigo").value
+  ).trim();
+
+  if (!codigo) {
+    mostrar("Escribe o escanea un código.");
+    return;
+  }
+
+  mostrar("Buscando producto...");
+
+  fetch(API_URL + "?accion=buscar&codigo=" + encodeURIComponent(codigo))
+    .then(r => r.json())
+    .then(p => {
+      if (!p.encontrado) {
+        mostrar(p.mensaje || "Producto no encontrado.");
+        return;
+      }
+
+      const existente = productos.find(x => x.codigo === p.codigo);
+
+      if (existente) {
+        existente.cantidad++;
+      } else {
+        productos.push({
+          codigo: p.codigo,
+          producto: p.producto,
+          precio: Number(p.precio),
+          cantidad: 1
+        });
+      }
+
+      document.getElementById("codigo").value = "";
+      dibujarCarrito();
+      mostrar("Producto agregado: " + p.producto);
+    })
+    .catch(() => mostrar("Error al conectar con Google Sheets."));
+}
+
+function dibujarCarrito() {
+  const contenedor = document.getElementById("carrito");
+  contenedor.innerHTML = "";
+  let total = 0;
+
+  productos.forEach((p, i) => {
+    const subtotal = p.precio * p.cantidad;
+    total += subtotal;
+
+    const div = document.createElement("div");
+    div.className = "producto";
+    div.innerHTML = `
+      <div class="fila">
+        <strong>${p.producto}</strong>
+        <strong>$${subtotal.toFixed(2)}</strong>
+      </div>
+      <div class="fila">
+        <span>${p.codigo} · $${p.precio.toFixed(2)} c/u</span>
+        <span>
+          <button style="width:auto" onclick="cambiarCantidad(${i},-1)">−</button>
+          ${p.cantidad}
+          <button style="width:auto" onclick="cambiarCantidad(${i},1)">+</button>
+        </span>
+      </div>`;
+    contenedor.appendChild(div);
+  });
+
+  document.getElementById("total").textContent = total.toFixed(2);
+}
+
+function cambiarCantidad(i, cambio) {
+  productos[i].cantidad += cambio;
+  if (productos[i].cantidad <= 0) productos.splice(i, 1);
+  dibujarCarrito();
+}
+
+function iniciarCamara() {
+  if (!window.isSecureContext) {
+    mostrar("La página necesita abrirse mediante HTTPS.");
+    return;
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    mostrar("El navegador no permite acceder a la cámara.");
+    return;
+  }
+
+  if (typeof Html5Qrcode === "undefined") {
+    mostrar("No se pudo cargar el lector.");
+    return;
+  }
+
+  if (escaner) {
+    mostrar("El lector ya está iniciado.");
+    return;
+  }
+
+  escaner = new Html5Qrcode("reader");
+
+  escaner.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: { width: 280, height: 130 } },
+    codigo => {
+      if (procesando) return;
+      procesando = true;
+      buscar(codigo);
+      setTimeout(() => procesando = false, 1500);
+    }
+  ).then(() => {
+    mostrar("Cámara encendida. Escanea un producto.");
+  }).catch(error => {
+    escaner = null;
+    mostrar("No se pudo abrir la cámara: " + error);
+  });
+}
+
+function detenerCamara() {
+  if (!escaner) return;
+  escaner.stop().then(() => {
+    escaner.clear();
+    escaner = null;
+    mostrar("Cámara detenida.");
+  }).catch(error => mostrar("Error al detener: " + error));
+}
+
+function cobrar() {
+  if (!productos.length) {
+    mostrar("El carrito está vacío.");
+    return;
+  }
+
+  mostrar("Registrando venta...");
+
+  fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({
+      accion: "cobrar",
+      carrito: productos.map(p => ({
+        codigo: p.codigo,
+        cantidad: p.cantidad
+      }))
+    })
+  })
+  .then(r => r.json())
+  .then(r => {
+    if (!r.ok) {
+      mostrar(r.mensaje || "No se pudo registrar la venta.");
+      return;
+    }
+
+    productos = [];
+    dibujarCarrito();
+    mostrar("¡Venta registrada correctamente!");
+  })
+  .catch(() => mostrar("Error al registrar la venta."));
+}
+</script>
+</body>
+</html>
