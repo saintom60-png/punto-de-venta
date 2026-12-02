@@ -5,450 +5,409 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Punto de Venta</title>
-
 <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
 <style>
 body {
-  font-family: Arial;
-  background: #f1f5f9;
   margin: 0;
   padding: 15px;
-  color: #1e293b;
+  background: #eef2f7;
+  font-family: Arial, sans-serif;
 }
-.contenedor {
-  max-width: 650px;
+main {
+  max-width: 600px;
   margin: auto;
+}
+h1 { text-align: center; color: #174a8b; }
+.caja {
   background: white;
-  padding: 20px;
-  border-radius: 14px;
-  box-shadow: 0 3px 15px #0002;
+  padding: 18px;
+  border-radius: 12px;
+  margin-bottom: 15px;
+  box-shadow: 0 2px 8px #0002;
 }
-h1,h2 { text-align: center; }
-input,button {
-  box-sizing: border-box;
+input {
   width: 100%;
-  padding: 13px;
-  margin: 6px 0;
-  font-size: 16px;
+  padding: 14px;
+  box-sizing: border-box;
+  font-size: 17px;
+  border: 1px solid #bbb;
   border-radius: 8px;
+  margin: 8px 0;
 }
-input { border: 1px solid #cbd5e1; }
 button {
   border: 0;
-  background: #2563eb;
-  color: white;
+  border-radius: 8px;
+  padding: 13px;
+  font-size: 16px;
   font-weight: bold;
   cursor: pointer;
 }
-button:disabled { opacity: .5; }
-.verde { background: #16a34a; }
-.rojo { background: #dc2626; }
-#reader { width: 100%; margin-top: 15px; }
-#mensaje {
-  padding: 12px;
-  background: #eff6ff;
-  border-radius: 8px;
-  margin: 12px 0;
-  min-height: 22px;
-}
+.azul { background: #174a8b; color: white; width: 100%; }
+.gris { background: #e2e8f0; width: 100%; margin-top: 8px; }
+.verde { background: #15803d; color: white; width: 100%; }
 .producto {
-  border-bottom: 1px solid #e2e8f0;
-  padding: 12px 0;
+  padding: 13px 0;
+  border-bottom: 1px solid #ddd;
 }
+.producto button { padding: 7px 13px; }
 .fila {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
+  margin-top: 8px;
 }
-.fila button {
-  width: 38px;
-  padding: 8px;
+.total {
+  text-align: right;
+  font-size: 24px;
+  font-weight: bold;
+  margin: 20px 0;
+}
+#reader { width: 100%; margin-top: 12px; }
+#mensaje {
+  display: none;
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
 }
 </style>
 </head>
 
 <body>
+<main>
+<h1>🛒 PUNTO DE VENTA</h1>
 
-<div class="contenedor">
+<div class="caja">
+<h3>Buscar producto</h3>
+<input id="codigo" placeholder="Escribe el código de barras">
 
-<h1>🛒 Punto de Venta</h1>
-
-<input id="codigo" placeholder="Escribe o escanea el código">
-
-<button id="btnBuscar" onclick="buscar()">Agregar producto</button>
-
-<button class="verde" onclick="iniciarCamara()">📷 Abrir cámara</button>
-
-<button class="rojo" onclick="detenerCamara()">Detener cámara</button>
+<button class="azul" id="buscarBtn">BUSCAR PRODUCTO</button>
+<button class="gris" id="camaraBtn">📷 ESCANEAR CON CÁMARA</button>
+<button class="gris" id="cerrarBtn">CERRAR CÁMARA</button>
 
 <div id="reader"></div>
-
-<div id="mensaje">Listo para vender.</div>
-
-<h2>Carrito</h2>
-
-<div id="carrito"></div>
-
-<h2>Total: $<span id="total">0.00</span></h2>
-
-<button class="verde" id="btnCobrar" onclick="cobrar()">
-COBRAR
-</button>
-
+<div id="mensaje"></div>
 </div>
 
+<div class="caja">
+<h3>Carrito</h3>
+<div id="carrito">El carrito está vacío.</div>
+
+<div class="total">
+Total: $<span id="total">0.00</span>
+</div>
+
+<button class="verde" id="cobrarBtn">COBRAR</button>
+</div>
+</main>
+
 <script>
+/* CONFIGURACIÓN: PEGA AQUÍ TU URL DE APPS SCRIPT */
+const API_URL = "PEGA_AQUI_TU_URL_DE_APPS_SCRIPT";
 
-// DIRECCIÓN DE GOOGLE APPS SCRIPT
-const API_URL = "https://script.google.com/macros/s/AKfycbwUgXKXShPtRhvNVHbu6jUWwWoFH2Uv8-47m_0UfTuE7s4-5owPekDasH-k9InnkdNuSQ/exec";
+let carrito = [];
+let lector = null;
+let ocupado = false;
 
-let productos = [];
-let escaner = null;
-let procesando = false;
-let operacion = false;
+const $ = id => document.getElementById(id);
 
-// MENSAJES
-function mostrar(texto) {
-  document.getElementById("mensaje").textContent = texto;
+function mostrar(texto, correcto = false) {
+  const caja = $("mensaje");
+  caja.textContent = texto;
+  caja.style.display = "block";
+  caja.style.background = correcto ? "#dcfce7" : "#fee2e2";
+  caja.style.color = correcto ? "#166534" : "#991b1b";
 }
 
-// CONEXIÓN JSONP CON GOOGLE SHEETS
-function conectarGoogle(parametros) {
-
+// Comunicación con Google Apps Script
+function conectar(datos) {
   return new Promise((resolve, reject) => {
+    if (API_URL.includes("PEGA_AQUI")) {
+      reject(new Error("Falta configurar la URL de Apps Script."));
+      return;
+    }
 
-    const callback = "respuestaPOS_" +
-      Date.now() + "_" +
+    const nombre = "pos_" + Date.now() + "_" +
       Math.floor(Math.random() * 100000);
 
     const script = document.createElement("script");
-
-    const datos = new URLSearchParams(parametros);
-    datos.set("callback", callback);
-
     let terminado = false;
 
-    const limpiar = () => {
-      delete window[callback];
+    function limpiar() {
+      if (terminado) return;
+      terminado = true;
+      clearTimeout(temporizador);
+      delete window[nombre];
       script.remove();
-    };
+    }
 
     const temporizador = setTimeout(() => {
-      if (terminado) return;
-      terminado = true;
       limpiar();
-      reject(new Error("Tiempo de espera agotado."));
-    }, 20000);
+      reject(new Error("No hubo respuesta de Google Sheets."));
+    }, 25000);
 
-    window[callback] = function(respuesta) {
-      if (terminado) return;
-      terminado = true;
-      clearTimeout(temporizador);
+    window[nombre] = respuesta => {
       limpiar();
-      resolve(respuesta);
+      if (respuesta && respuesta.ok) {
+        resolve(respuesta);
+      } else {
+        reject(new Error(respuesta?.mensaje || "Error de conexión."));
+      }
     };
 
-    script.onerror = function() {
-      if (terminado) return;
-      terminado = true;
-      clearTimeout(temporizador);
-      limpiar();
-      reject(new Error("No se pudo conectar con Google Sheets."));
-    };
+    const parametros = new URLSearchParams({
+      ...datos,
+      callback: nombre
+    });
 
-    script.src = API_URL + "?" + datos.toString();
+    script.src = API_URL + "?" + parametros.toString();
+
+    script.onerror = () => {
+      limpiar();
+      reject(new Error("No se pudo conectar con Apps Script."));
+    };
 
     document.body.appendChild(script);
-
   });
 }
 
-// BUSCAR PRODUCTO
-async function buscar(codigoEscaneado) {
+// Buscar producto
+async function buscar() {
+  if (ocupado) return;
 
-  if (operacion) return;
-
-  const codigo = String(
-    codigoEscaneado ||
-    document.getElementById("codigo").value
-  ).trim();
-
+  const codigo = $("codigo").value.trim();
   if (!codigo) {
-    mostrar("Escribe o escanea un código.");
+    mostrar("Escribe un código de producto.");
     return;
   }
 
-  operacion = true;
-  document.getElementById("btnBuscar").disabled = true;
-
-  mostrar("Buscando producto " + codigo + "...");
+  ocupado = true;
+  mostrar("Buscando producto...", true);
 
   try {
-
-    const p = await conectarGoogle({
+    const respuesta = await conectar({
       accion: "buscar",
       codigo: codigo
     });
 
-    if (!p.encontrado) {
-      mostrar(p.mensaje || "Producto no encontrado.");
-      return;
-    }
-
-    const existente = productos.find(
-      x => String(x.codigo) === String(p.codigo)
-    );
+    const p = respuesta.producto;
+    const existente = carrito.find(x => x.codigo === p.codigo);
 
     if (existente) {
+      if (existente.cantidad >= p.stock) {
+        throw new Error("No hay más existencias disponibles.");
+      }
       existente.cantidad++;
     } else {
+      if (p.stock <= 0) {
+        throw new Error("Producto sin existencias.");
+      }
 
-      productos.push({
+      carrito.push({
         codigo: p.codigo,
-        producto: p.producto,
+        nombre: p.nombre,
         precio: Number(p.precio),
+        stock: Number(p.stock),
         cantidad: 1
       });
-
     }
 
-    document.getElementById("codigo").value = "";
+    $("codigo").value = "";
+    dibujar();
+    mostrar("Producto agregado correctamente.", true);
 
-    dibujarCarrito();
-
-    mostrar("✅ Producto agregado: " + p.producto);
-
-  } catch(error) {
-
-    mostrar("Error al conectar: " + error.message);
-
+  } catch (error) {
+    mostrar(error.message);
   } finally {
-
-    operacion = false;
-    document.getElementById("btnBuscar").disabled = false;
-
+    ocupado = false;
   }
 }
 
-// DIBUJAR CARRITO
-function dibujarCarrito() {
+// Dibujar productos
+function dibujar() {
+  const zona = $("carrito");
+  zona.replaceChildren();
 
-  const contenedor = document.getElementById("carrito");
+  if (!carrito.length) {
+    zona.textContent = "El carrito está vacío.";
+  }
 
-  contenedor.innerHTML = "";
-
-  let total = 0;
-
-  productos.forEach((p, i) => {
-
-    const subtotal = p.precio * p.cantidad;
-
-    total += subtotal;
-
-    const div = document.createElement("div");
-
-    div.className = "producto";
-
-    const fila1 = document.createElement("div");
-    fila1.className = "fila";
+  carrito.forEach((p, i) => {
+    const bloque = document.createElement("div");
+    bloque.className = "producto";
 
     const nombre = document.createElement("strong");
-    nombre.textContent = p.producto;
+    nombre.textContent = p.nombre;
 
-    const importe = document.createElement("strong");
-    importe.textContent = "$" + subtotal.toFixed(2);
+    const codigo = document.createElement("div");
+    codigo.textContent = "Código: " + p.codigo;
 
-    fila1.append(nombre, importe);
+    const precio = document.createElement("div");
+    precio.textContent = "Precio: $" + p.precio.toFixed(2);
 
-    const fila2 = document.createElement("div");
-    fila2.className = "fila";
+    const fila = document.createElement("div");
+    fila.className = "fila";
 
-    const detalle = document.createElement("span");
-    detalle.textContent =
-      p.codigo + " · $" + p.precio.toFixed(2) + " c/u";
-
-    const controles = document.createElement("span");
+    const controles = document.createElement("div");
 
     const menos = document.createElement("button");
     menos.textContent = "−";
-    menos.onclick = () => cambiarCantidad(i, -1);
+    menos.onclick = () => cambiar(i, -1);
 
-    const cantidad = document.createElement("span");
+    const cantidad = document.createElement("strong");
     cantidad.textContent = " " + p.cantidad + " ";
 
     const mas = document.createElement("button");
     mas.textContent = "+";
-    mas.onclick = () => cambiarCantidad(i, 1);
+    mas.onclick = () => cambiar(i, 1);
 
     controles.append(menos, cantidad, mas);
 
-    fila2.append(detalle, controles);
+    const subtotal = document.createElement("strong");
+    subtotal.textContent = "$" +
+      (p.precio * p.cantidad).toFixed(2);
 
-    div.append(fila1, fila2);
-
-    contenedor.appendChild(div);
-
+    fila.append(controles, subtotal);
+    bloque.append(nombre, codigo, precio, fila);
+    zona.appendChild(bloque);
   });
 
-  document.getElementById("total").textContent =
-    total.toFixed(2);
+  const total = carrito.reduce(
+    (s, p) => s + p.precio * p.cantidad, 0
+  );
 
+  $("total").textContent = total.toFixed(2);
 }
 
-// CAMBIAR CANTIDAD
-function cambiarCantidad(i, cambio) {
+// Cambiar cantidad
+function cambiar(i, cambio) {
+  const p = carrito[i];
+  const nueva = p.cantidad + cambio;
 
-  productos[i].cantidad += cambio;
-
-  if (productos[i].cantidad <= 0) {
-    productos.splice(i, 1);
-  }
-
-  dibujarCarrito();
-
-}
-
-// INICIAR CÁMARA
-async function iniciarCamara() {
-
-  if (escaner) {
-    mostrar("La cámara ya está iniciada.");
+  if (nueva > p.stock) {
+    mostrar("No hay suficiente stock.");
     return;
   }
 
-  if (!window.isSecureContext) {
-    mostrar("Necesitas abrir la página mediante HTTPS.");
-    return;
+  if (nueva <= 0) {
+    carrito.splice(i, 1);
+  } else {
+    p.cantidad = nueva;
   }
 
-  try {
-
-    escaner = new Html5Qrcode("reader");
-
-    await escaner.start(
-      { facingMode: "environment" },
-      {
-        fps: 10,
-        qrbox: { width: 280, height: 130 }
-      },
-      async codigo => {
-
-        if (procesando || operacion) return;
-
-        procesando = true;
-
-        await buscar(codigo);
-
-        setTimeout(() => {
-          procesando = false;
-        }, 1000);
-
-      }
-    );
-
-    mostrar("📷 Cámara encendida. Escanea un producto.");
-
-  } catch(error) {
-
-    escaner = null;
-
-    mostrar("Error al abrir cámara: " + error);
-
-  }
-
+  dibujar();
 }
 
-// DETENER CÁMARA
-async function detenerCamara() {
-
-  if (!escaner) return;
-
-  try {
-
-    await escaner.stop();
-
-    escaner.clear();
-
-    escaner = null;
-
-    mostrar("Cámara detenida.");
-
-  } catch(error) {
-
-    mostrar("Error al detener cámara: " + error);
-
-  }
-
-}
-
-// COBRAR
+// Registrar venta
 async function cobrar() {
+  if (ocupado) return;
 
-  if (operacion) return;
-
-  if (productos.length === 0) {
+  if (!carrito.length) {
     mostrar("El carrito está vacío.");
     return;
   }
 
-  const boton = document.getElementById("btnCobrar");
+  const total = carrito.reduce(
+    (s, p) => s + p.precio * p.cantidad, 0
+  );
 
-  operacion = true;
-  boton.disabled = true;
+  if (!confirm("¿Confirmas cobrar $" + total.toFixed(2) + "?")) {
+    return;
+  }
 
-  mostrar("Registrando venta en Google Sheets...");
+  ocupado = true;
+  mostrar("Registrando venta...", true);
 
   try {
-
-    const carritoVenta = productos.map(p => ({
-      codigo: p.codigo,
-      cantidad: p.cantidad
-    }));
-
-    const respuesta = await conectarGoogle({
+    const respuesta = await conectar({
       accion: "cobrar",
-      carrito: JSON.stringify(carritoVenta)
+      datos: JSON.stringify({
+        carrito: carrito.map(p => ({
+          codigo: p.codigo,
+          cantidad: p.cantidad
+        }))
+      })
     });
 
-    if (!respuesta.ok) {
-      mostrar(respuesta.mensaje || "No se pudo registrar la venta.");
-      return;
-    }
-
-    productos = [];
-
-    dibujarCarrito();
+    carrito = [];
+    dibujar();
 
     mostrar(
-      "✅ ¡Venta registrada! Total: $" +
-      Number(respuesta.total).toFixed(2)
+      respuesta.mensaje + " Total: $" +
+      Number(respuesta.total).toFixed(2),
+      true
     );
 
-  } catch(error) {
-
-    mostrar("Error al registrar venta: " + error.message);
-
+  } catch (error) {
+    mostrar(error.message);
   } finally {
-
-    operacion = false;
-    boton.disabled = false;
-
+    ocupado = false;
   }
-
 }
 
-// ENTER PARA BUSCAR
-document.getElementById("codigo").addEventListener(
-  "keydown",
-  function(e) {
-    if (e.key === "Enter") buscar();
+// Abrir cámara
+async function abrirCamara() {
+  if (typeof Html5Qrcode === "undefined") {
+    mostrar("No se pudo cargar el lector.");
+    return;
   }
-);
 
+  try {
+    if (!lector) {
+      lector = new Html5Qrcode("reader");
+    }
+
+    if (lector.isScanning) return;
+
+    await lector.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: { width: 250, height: 120 },
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.CODE_39
+        ]
+      },
+      async codigo => {
+        if (ocupado) return;
+
+        $("codigo").value = codigo;
+        await cerrarCamara();
+        await buscar();
+      }
+    );
+
+    mostrar("Cámara activada. Enfoca el código.", true);
+
+  } catch (error) {
+    mostrar("Error de cámara: " + error);
+  }
+}
+
+// Cerrar cámara
+async function cerrarCamara() {
+  if (lector && lector.isScanning) {
+    await lector.stop();
+  }
+}
+
+$("buscarBtn").addEventListener("click", buscar);
+$("camaraBtn").addEventListener("click", abrirCamara);
+$("cerrarBtn").addEventListener("click", cerrarCamara);
+$("cobrarBtn").addEventListener("click", cobrar);
+
+$("codigo").addEventListener("keydown", e => {
+  if (e.key === "Enter") buscar();
+});
+
+dibujar();
 </script>
-
 </body>
 </html>
-
