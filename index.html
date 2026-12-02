@@ -213,11 +213,37 @@ function detenerCamara() {
   }).catch(error => mostrar("Error al detener: " + error));
 }
 
+
 function cobrar() {
   if (!productos.length) {
     mostrar("El carrito está vacío.");
     return;
   }
+
+  mostrar("Registrando venta...");
+
+  llamarAPI({
+    accion: "cobrar",
+    carrito: JSON.stringify(
+      productos.map(p => ({
+        codigo: p.codigo,
+        cantidad: p.cantidad
+      }))
+    )
+  })
+  .then(r => {
+    if (!r.ok) {
+      mostrar(r.mensaje || "No se pudo registrar la venta.");
+      return;
+    }
+
+    productos = [];
+    dibujarCarrito();
+    mostrar("¡Venta registrada correctamente!");
+  })
+  .catch(error => mostrar(error.message));
+}
+
 
   mostrar("Registrando venta...");
 
